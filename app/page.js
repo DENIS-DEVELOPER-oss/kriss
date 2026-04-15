@@ -45,6 +45,60 @@ const CODE_EXPONENTIAL = [
   '  retornar -1'
 ];
 
+const TRACE_COLUMNS = {
+  linear: [
+    { key: 'step', label: '#' },
+    { key: 'i', label: 'i' },
+    { key: 'value', label: 'arr[i]' },
+    { key: 'comp', label: 'Comparación' },
+    { key: 'remaining', label: 'Restantes' },
+    { key: 'action', label: 'Acción' }
+  ],
+  binary: [
+    { key: 'step', label: '#' },
+    { key: 'left', label: 'izq' },
+    { key: 'right', label: 'der' },
+    { key: 'mid', label: 'medio' },
+    { key: 'value', label: 'arr[m]' },
+    { key: 'comp', label: 'Comparación' },
+    { key: 'size', label: 'tamaño' },
+    { key: 'action', label: 'Acción' }
+  ],
+  exponential: [
+    { key: 'step', label: '#' },
+    { key: 'phase', label: 'Fase' },
+    { key: 'idx', label: 'índice' },
+    { key: 'value', label: 'valor' },
+    { key: 'range', label: 'rango' },
+    { key: 'size', label: 'tamaño' },
+    { key: 'action', label: 'Acción' }
+  ]
+};
+
+const PANEL_META = {
+  linear: {
+    id: '01',
+    title: 'Búsqueda Lineal',
+    complexity: 'O(n)',
+    accent: '#3B82F6',
+    description: 'Recorre elemento por elemento hasta encontrar el objetivo.'
+  },
+  binary: {
+    id: '02',
+    title: 'Búsqueda Binaria',
+    complexity: 'O(log n)',
+    accent: '#10B981',
+    description: 'Divide el rango a la mitad en cada iteración.'
+  },
+  exponential: {
+    id: '03',
+    title: 'Búsqueda Exponencial',
+    complexity: 'O(log n)',
+    accent: '#F59E0B',
+    description: 'Expande en potencias de 2 y aplica binaria en el rango.'
+  }
+};
+
 // ============================================================
 // HELPERS
 // ============================================================
@@ -68,6 +122,8 @@ function makePanel(arr) {
     comparisons: 0,
     steps: 0,
     info: '—',
+    trace: [],
+    ranges: [],
     finished: false,
     result: null
   };
@@ -132,10 +188,14 @@ async function linearSearch(arr, target, ctrl, update, getSpeed) {
   for (let i = 0; i < arr.length; i++) {
     if (ctrl.stopped) return;
 
+    const value = arr[i];
+    const match = value === target;
+
     update((p) => {
       const states = [...p.states];
       for (let j = 0; j < i; j++) states[j] = 'visited';
       states[i] = 'current';
+      const remaining = arr.length - i;
       return {
         ...p,
         states,
@@ -143,7 +203,19 @@ async function linearSearch(arr, target, ctrl, update, getSpeed) {
         pointers: { [i]: '▼ i' },
         comparisons: p.comparisons + 1,
         steps: p.steps + 1,
-        info: `i = ${i}, arr[${i}] = ${arr[i]}`
+        info: `i = ${i}, arr[${i}] = ${value} · restantes ${remaining}`,
+        trace: [
+          ...p.trace,
+          {
+            step: p.trace.length + 1,
+            i,
+            value,
+            comp: `${value} ${match ? '==' : '≠'} ${target}`,
+            remaining,
+            action: match ? 'Encontrado' : 'Avanzar'
+          }
+        ],
+        ranges: [...p.ranges, { left: i, right: arr.length - 1, size: remaining }]
       };
     });
     await wait(ctrl, getSpeed);
@@ -153,7 +225,7 @@ async function linearSearch(arr, target, ctrl, update, getSpeed) {
     await wait(ctrl, getSpeed, 0.5);
     if (ctrl.stopped) return;
 
-    if (arr[i] === target) {
+    if (match) {
       update((p) => {
         const states = [...p.states];
         states[i] = 'found';
@@ -213,11 +285,27 @@ async function binarySearch(arr, target, ctrl, update, getSpeed) {
     if (ctrl.stopped) return;
 
     const mid = Math.floor((left + right) / 2);
+    const value = arr[mid];
+    let compStr;
+    let actionStr;
+    if (value === target) {
+      compStr = `${value} == ${target}`;
+      actionStr = 'Encontrado';
+    } else if (value < target) {
+      compStr = `${value} < ${target}`;
+      actionStr = 'izq = m+1';
+    } else {
+      compStr = `${value} > ${target}`;
+      actionStr = 'der = m-1';
+    }
+
+    const lCaptured = left;
+    const rCaptured = right;
 
     update((p) => {
       const states = [...p.states];
       for (let k = 0; k < arr.length; k++) {
-        if (k < left || k > right) {
+        if (k < lCaptured || k > rCaptured) {
           if (states[k] !== 'discarded' && states[k] !== 'found') states[k] = 'discarded';
         } else {
           if (states[k] !== 'found') states[k] = 'idle';
@@ -225,9 +313,10 @@ async function binarySearch(arr, target, ctrl, update, getSpeed) {
       }
       states[mid] = 'current';
       const pointers = {};
-      pointers[left] = left === mid ? '◄L▼' : '◄L';
+      pointers[lCaptured] = lCaptured === mid ? '◄L▼' : '◄L';
       pointers[mid] = pointers[mid] ? pointers[mid] + 'M' : '▼M';
-      pointers[right] = right === mid ? '▼MR►' : (pointers[right] ? pointers[right] + 'R►' : 'R►');
+      pointers[rCaptured] = rCaptured === mid ? '▼MR►' : pointers[rCaptured] ? pointers[rCaptured] + 'R►' : 'R►';
+      const size = rCaptured - lCaptured + 1;
       return {
         ...p,
         states,
@@ -235,7 +324,21 @@ async function binarySearch(arr, target, ctrl, update, getSpeed) {
         pointers,
         comparisons: p.comparisons + 1,
         steps: p.steps + 1,
-        info: `L=${left}, M=${mid}, R=${right} | arr[M]=${arr[mid]}`
+        info: `L=${lCaptured}, M=${mid}, R=${rCaptured} · tamaño ${size}`,
+        trace: [
+          ...p.trace,
+          {
+            step: p.trace.length + 1,
+            left: lCaptured,
+            right: rCaptured,
+            mid,
+            value,
+            comp: compStr,
+            size,
+            action: actionStr
+          }
+        ],
+        ranges: [...p.ranges, { left: lCaptured, right: rCaptured, size }]
       };
     });
     await wait(ctrl, getSpeed);
@@ -244,7 +347,7 @@ async function binarySearch(arr, target, ctrl, update, getSpeed) {
     update((p) => ({ ...p, activeLine: 4 }));
     await wait(ctrl, getSpeed, 0.5);
 
-    if (arr[mid] === target) {
+    if (value === target) {
       update((p) => {
         const states = [...p.states];
         states[mid] = 'found';
@@ -263,7 +366,7 @@ async function binarySearch(arr, target, ctrl, update, getSpeed) {
       return;
     }
 
-    if (arr[mid] < target) {
+    if (value < target) {
       update((p) => {
         const states = [...p.states];
         for (let k = left; k <= mid; k++) states[k] = 'discarded';
@@ -304,96 +407,131 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
   update((p) => ({ ...p, status: 'Fase 1: expansión', statusClass: 'running', activeLine: 0 }));
   await wait(ctrl, getSpeed, 0.5);
 
-  // Check arr[0]
-  update((p) => {
-    const states = [...p.states];
-    states[0] = 'current';
-    return {
-      ...p,
-      states,
-      activeLine: 1,
-      pointers: { 0: '▼' },
-      comparisons: p.comparisons + 1,
-      steps: p.steps + 1,
-      info: `arr[0] = ${arr[0]}`
-    };
-  });
-  await wait(ctrl, getSpeed);
-  if (ctrl.stopped) return;
-
-  if (arr[0] === target) {
+  // arr[0] check
+  {
+    const value = arr[0];
+    const match = value === target;
     update((p) => {
       const states = [...p.states];
-      states[0] = 'found';
+      states[0] = 'current';
       return {
         ...p,
         states,
-        status: '¡Encontrado!',
-        statusClass: 'found',
-        info: 'Encontrado en índice 0',
-        finished: true,
-        result: { found: true, index: 0 }
+        activeLine: 1,
+        pointers: { 0: '▼' },
+        comparisons: p.comparisons + 1,
+        steps: p.steps + 1,
+        info: `arr[0] = ${value}`,
+        trace: [
+          ...p.trace,
+          {
+            step: p.trace.length + 1,
+            phase: 'Expansión',
+            idx: 0,
+            value,
+            range: '[0, 0]',
+            size: 1,
+            action: match ? 'Encontrado' : 'Siguiente (i=1)'
+          }
+        ],
+        ranges: [...p.ranges, { left: 0, right: 0, size: 1 }]
       };
     });
-    beep(1046);
-    return;
-  }
+    await wait(ctrl, getSpeed);
+    if (ctrl.stopped) return;
 
-  update((p) => {
-    const states = [...p.states];
-    states[0] = 'visited';
-    return { ...p, states, activeLine: 2 };
-  });
-  await wait(ctrl, getSpeed, 0.4);
+    if (match) {
+      update((p) => {
+        const states = [...p.states];
+        states[0] = 'found';
+        return {
+          ...p,
+          states,
+          status: '¡Encontrado!',
+          statusClass: 'found',
+          info: 'Encontrado en índice 0',
+          finished: true,
+          result: { found: true, index: 0 }
+        };
+      });
+      beep(1046);
+      return;
+    }
+
+    update((p) => {
+      const states = [...p.states];
+      states[0] = 'visited';
+      return { ...p, states, activeLine: 2 };
+    });
+    await wait(ctrl, getSpeed, 0.4);
+  }
 
   let i = 1;
   let lastChecked = 0;
   while (i < n) {
     if (ctrl.stopped) return;
 
+    const value = arr[i];
+    const match = value === target;
+    const overshoot = value > target;
+    const iCap = i;
+
     update((p) => {
       const states = [...p.states];
-      for (let k = 0; k < i; k++) if (states[k] === 'idle') states[k] = 'visited';
-      states[i] = 'current';
+      for (let k = 0; k < iCap; k++) if (states[k] === 'idle') states[k] = 'visited';
+      states[iCap] = 'current';
       return {
         ...p,
         states,
         activeLine: 3,
-        pointers: { [i]: `▼ i=${i}` },
+        pointers: { [iCap]: `▼ i=${iCap}` },
         comparisons: p.comparisons + 1,
         steps: p.steps + 1,
-        info: `Fase 1: i=${i}, arr[${i}]=${arr[i]}`
+        info: `Fase 1: i=${iCap}, arr[${iCap}]=${value}`,
+        trace: [
+          ...p.trace,
+          {
+            step: p.trace.length + 1,
+            phase: 'Expansión',
+            idx: iCap,
+            value,
+            range: `[0, ${iCap}]`,
+            size: iCap + 1,
+            action: match ? 'Encontrado' : overshoot ? 'Detener → Fase 2' : `i *= 2 (→${iCap * 2})`
+          }
+        ],
+        ranges: [...p.ranges, { left: 0, right: iCap, size: iCap + 1 }]
       };
     });
     await wait(ctrl, getSpeed);
     if (ctrl.stopped) return;
 
     lastChecked = i;
-    if (arr[i] === target) {
+    if (match) {
       update((p) => {
         const states = [...p.states];
-        states[i] = 'found';
+        states[iCap] = 'found';
         return {
           ...p,
           states,
           status: '¡Encontrado!',
           statusClass: 'found',
-          info: `Encontrado en índice ${i}`,
+          info: `Encontrado en índice ${iCap}`,
           finished: true,
-          result: { found: true, index: i }
+          result: { found: true, index: iCap }
         };
       });
       beep(1046);
       return;
     }
-    if (arr[i] > target) break;
+    if (overshoot) break;
 
     update((p) => ({ ...p, activeLine: 4 }));
     await wait(ctrl, getSpeed, 0.4);
     i *= 2;
   }
 
-  // Phase 2: binary search in [lastChecked/2, min(lastChecked, n-1)]
+  // Phase 2: binary search
   let left = Math.floor(lastChecked / 2);
   let right = Math.min(lastChecked, n - 1);
   if (left < 1) left = 1;
@@ -424,13 +562,30 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
     if (ctrl.stopped) return;
 
     const mid = Math.floor((left + right) / 2);
+    const value = arr[mid];
+    let compStr;
+    let actionStr;
+    if (value === target) {
+      compStr = `${value} == ${target}`;
+      actionStr = 'Encontrado';
+    } else if (value < target) {
+      compStr = `${value} < ${target}`;
+      actionStr = 'izq = m+1';
+    } else {
+      compStr = `${value} > ${target}`;
+      actionStr = 'der = m-1';
+    }
+    const lCaptured = left;
+    const rCaptured = right;
+
     update((p) => {
       const states = [...p.states];
-      for (let k = left; k <= right; k++) {
+      for (let k = lCaptured; k <= rCaptured; k++) {
         if (states[k] === 'current') states[k] = 'idle';
       }
       states[mid] = 'current';
-      const pointers = { [left]: '◄L', [mid]: '▼M', [right]: 'R►' };
+      const pointers = { [lCaptured]: '◄L', [mid]: '▼M', [rCaptured]: 'R►' };
+      const size = rCaptured - lCaptured + 1;
       return {
         ...p,
         states,
@@ -438,7 +593,20 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
         pointers,
         comparisons: p.comparisons + 1,
         steps: p.steps + 1,
-        info: `L=${left}, M=${mid}, R=${right}`
+        info: `L=${lCaptured}, M=${mid}, R=${rCaptured} · tamaño ${size}`,
+        trace: [
+          ...p.trace,
+          {
+            step: p.trace.length + 1,
+            phase: 'Binaria',
+            idx: mid,
+            value,
+            range: `[${lCaptured}, ${rCaptured}]`,
+            size,
+            action: actionStr
+          }
+        ],
+        ranges: [...p.ranges, { left: lCaptured, right: rCaptured, size }]
       };
     });
     await wait(ctrl, getSpeed);
@@ -447,7 +615,7 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
     update((p) => ({ ...p, activeLine: 9 }));
     await wait(ctrl, getSpeed, 0.4);
 
-    if (arr[mid] === target) {
+    if (value === target) {
       update((p) => {
         const states = [...p.states];
         states[mid] = 'found';
@@ -465,7 +633,7 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
       return;
     }
 
-    if (arr[mid] < target) {
+    if (value < target) {
       update((p) => {
         const states = [...p.states];
         for (let k = left; k <= mid; k++) states[k] = 'discarded';
@@ -498,7 +666,7 @@ async function exponentialSearch(arr, target, ctrl, update, getSpeed) {
 }
 
 // ============================================================
-// ARRAY VIEW COMPONENT
+// SUBCOMPONENTS
 // ============================================================
 function ArrayView({ array, panel }) {
   return (
@@ -525,27 +693,103 @@ function ArrayView({ array, panel }) {
   );
 }
 
-// ============================================================
-// CODE VIEW
-// ============================================================
 function CodeView({ lines, activeLine }) {
   return (
     <div className="code-block">
       {lines.map((line, idx) => (
         <div key={idx} className={`code-line ${idx === activeLine ? 'active' : ''}`}>
-          {line || ' '}
+          <span className="code-line-num">{String(idx + 1).padStart(2, '0')}</span>
+          <span className="code-line-text">{line || ' '}</span>
         </div>
       ))}
     </div>
   );
 }
 
-// ============================================================
-// PANEL COMPONENT
-// ============================================================
+function RangeTimeline({ array, ranges, accent }) {
+  if (!array || array.length === 0) return null;
+  const initialSize = array.length;
+  return (
+    <div className="range-timeline">
+      <div className="range-title">
+        <span>Evolución del rango</span>
+        <span className="range-count">{ranges.length} iter.</span>
+      </div>
+      <div className="range-rows">
+        {ranges.length === 0 ? (
+          <div className="range-empty">Aún no hay iteraciones registradas</div>
+        ) : (
+          ranges.map((r, idx) => {
+            const pct = Math.round((r.size / initialSize) * 100);
+            return (
+              <div
+                key={idx}
+                className="range-row"
+                title={`Iteración ${idx + 1}: [${r.left}, ${r.right}] · tamaño ${r.size} (${pct}%)`}
+              >
+                <div className="range-idx">{String(idx + 1).padStart(2, '0')}</div>
+                <div className="range-cells" style={{ '--cols': array.length }}>
+                  {array.map((_, cellIdx) => {
+                    const active = cellIdx >= r.left && cellIdx <= r.right;
+                    return (
+                      <div
+                        key={cellIdx}
+                        className={`range-cell ${active ? 'active' : ''}`}
+                        style={active ? { background: accent } : undefined}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="range-label">
+                  [{r.left},{r.right}] · {r.size}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TraceTable({ algoKey, trace }) {
+  const columns = TRACE_COLUMNS[algoKey];
+  return (
+    <div className="trace-wrapper">
+      <div className="trace-header">
+        <span>Tabla de ejecución</span>
+        <span className="trace-count">{trace.length} {trace.length === 1 ? 'fila' : 'filas'}</span>
+      </div>
+      <div className="trace-scroll">
+        {trace.length === 0 ? (
+          <div className="trace-empty">Sin pasos registrados aún</div>
+        ) : (
+          <table className="trace-table">
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key}>{c.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {trace.map((row, idx) => (
+                <tr key={idx} className={idx === trace.length - 1 ? 'highlight' : ''}>
+                  {columns.map((c) => (
+                    <td key={c.key}>{row[c.key] ?? '—'}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function AlgorithmPanel({
-  title,
-  complexity,
+  algoKey,
   panel,
   codeLines,
   array,
@@ -555,14 +799,24 @@ function AlgorithmPanel({
   onNextStep,
   running
 }) {
+  const meta = PANEL_META[algoKey];
   return (
-    <div className="panel">
+    <div className="panel" style={{ '--panel-accent': meta.accent }}>
       <div className="panel-header">
         <div className="panel-title-row">
-          <div className="panel-title">{title}</div>
-          <div className="panel-complexity">{complexity}</div>
+          <div className="panel-title-group">
+            <span className="panel-badge">{meta.id}</span>
+            <div>
+              <div className="panel-title">{meta.title}</div>
+              <div className="panel-desc">{meta.description}</div>
+            </div>
+          </div>
+          <div className="panel-complexity">{meta.complexity}</div>
         </div>
-        <div className={`panel-status ${panel.statusClass}`}>Estado: {panel.status}</div>
+        <div className={`panel-status ${panel.statusClass}`}>
+          <span className="status-dot" />
+          <span>{panel.status}</span>
+        </div>
       </div>
 
       <ArrayView array={array} panel={panel} />
@@ -583,6 +837,10 @@ function AlgorithmPanel({
           <div>{panel.info}</div>
         </div>
       </div>
+
+      <RangeTimeline array={array} ranges={panel.ranges} accent={meta.accent} />
+
+      <TraceTable algoKey={algoKey} trace={panel.trace} />
 
       <div className="panel-controls">
         <button
@@ -626,8 +884,7 @@ export default function Page() {
   });
   const [running, setRunning] = useState(false);
   const [allFinished, setAllFinished] = useState(false);
-  // Dummy state used to re-render when controllers change (paused/step flags)
-  const [ctrlTick, setCtrlTick] = useState(0);
+  const [, setCtrlTick] = useState(0);
 
   const controllers = useRef({
     linear: createController(),
@@ -640,7 +897,6 @@ export default function Page() {
     speedRef.current = SPEEDS[speedKey];
   }, [speedKey]);
 
-  // Generate initial array
   useEffect(() => {
     const arr = generateSortedArray(20);
     setArray(arr);
@@ -658,7 +914,6 @@ export default function Page() {
     const sz = Math.max(5, Math.min(50, Number(size) || 20));
     const arr = generateSortedArray(sz);
     setArray(arr);
-    // 80% chance target is in array, 20% not, for interesting demos
     const inArray = Math.random() < 0.8;
     if (inArray) {
       setTarget(arr[Math.floor(Math.random() * arr.length)]);
@@ -678,7 +933,6 @@ export default function Page() {
   };
 
   const handleReset = () => {
-    // Stop any running algorithms
     Object.values(controllers.current).forEach((c) => {
       c.stopped = true;
       if (c.stepResolver) c.stepResolver();
@@ -706,13 +960,11 @@ export default function Page() {
 
   const handleStart = async () => {
     if (running || array.length === 0) return;
-    // Fresh controllers
     controllers.current = {
       linear: createController(),
       binary: createController(),
       exponential: createController()
     };
-    // Reset panels
     setPanels({
       linear: makePanel(array),
       binary: makePanel(array),
@@ -744,9 +996,7 @@ export default function Page() {
   const toggleStep = (key) => {
     const c = controllers.current[key];
     c.stepMode = !c.stepMode;
-    if (!c.stepMode && c.stepResolver) {
-      c.stepResolver();
-    }
+    if (!c.stepMode && c.stepResolver) c.stepResolver();
     setCtrlTick((t) => t + 1);
   };
 
@@ -759,22 +1009,29 @@ export default function Page() {
     }
   };
 
-  // Comparison
   const results = [
-    { key: 'linear', name: 'Búsqueda Lineal', panel: panels.linear },
-    { key: 'binary', name: 'Búsqueda Binaria', panel: panels.binary },
-    { key: 'exponential', name: 'Búsqueda Exponencial', panel: panels.exponential }
+    { key: 'linear', panel: panels.linear },
+    { key: 'binary', panel: panels.binary },
+    { key: 'exponential', panel: panels.exponential }
   ];
   const maxComparisons = Math.max(1, ...results.map((r) => r.panel.comparisons));
-  const winner = allFinished
-    ? [...results].sort((a, b) => a.panel.comparisons - b.panel.comparisons)[0]
-    : null;
+  const rankings = allFinished
+    ? [...results].sort((a, b) => a.panel.comparisons - b.panel.comparisons)
+    : [];
+  const winner = rankings[0] || null;
 
   return (
     <main className="page">
       <header className="header">
+        <div className="brand">
+          <div className="brand-logo">K</div>
+          <div className="brand-text">
+            <div className="brand-name">KRISS</div>
+            <div className="brand-tag">Search Algorithms Lab</div>
+          </div>
+        </div>
         <h1>Visualizador de Algoritmos de Búsqueda</h1>
-        <p>Observa paso a paso cómo funciona cada algoritmo</p>
+        <p>Observa paso a paso cómo funciona cada algoritmo y compara su rendimiento en tiempo real.</p>
       </header>
 
       <section className="controls">
@@ -801,13 +1058,13 @@ export default function Page() {
         <div className="control-field">
           <label>Velocidad</label>
           <select value={speedKey} onChange={(e) => setSpeedKey(e.target.value)}>
-            <option value="slow">Lento (800ms)</option>
-            <option value="normal">Normal (400ms)</option>
-            <option value="fast">Rápido (100ms)</option>
+            <option value="slow">Lento · 800ms</option>
+            <option value="normal">Normal · 400ms</option>
+            <option value="fast">Rápido · 100ms</option>
           </select>
         </div>
         <button className="btn" onClick={handleGenerate} disabled={running}>
-          🎲 Generar nuevo arreglo
+          🎲 Generar arreglo
         </button>
         <div className="spacer" />
         <button className="btn btn-primary" onClick={handleStart} disabled={running || array.length === 0}>
@@ -819,116 +1076,123 @@ export default function Page() {
       </section>
 
       <div className="legend">
-        <div className="legend-item">
-          <div className="legend-swatch" style={{ background: 'var(--state-idle)' }} />
-          Sin visitar
-        </div>
-        <div className="legend-item">
-          <div className="legend-swatch" style={{ background: 'var(--state-visited)' }} />
-          Siendo comparado
-        </div>
-        <div className="legend-item">
-          <div className="legend-swatch" style={{ background: 'var(--state-discarded)' }} />
-          Descartado / visitado
-        </div>
-        <div className="legend-item">
-          <div className="legend-swatch" style={{ background: 'var(--state-found)' }} />
-          Encontrado
-        </div>
-        <div className="legend-item">
-          <div className="legend-swatch" style={{ background: 'var(--state-current)' }} />
-          Puntero activo
+        <div className="legend-title">Leyenda</div>
+        <div className="legend-items">
+          <div className="legend-item">
+            <div className="legend-swatch" style={{ background: 'var(--state-idle)' }} />
+            Sin visitar
+          </div>
+          <div className="legend-item">
+            <div className="legend-swatch" style={{ background: 'var(--state-visited)' }} />
+            Siendo comparado
+          </div>
+          <div className="legend-item">
+            <div className="legend-swatch" style={{ background: 'var(--state-discarded)' }} />
+            Descartado
+          </div>
+          <div className="legend-item">
+            <div className="legend-swatch" style={{ background: 'var(--state-found)' }} />
+            Encontrado
+          </div>
+          <div className="legend-item">
+            <div className="legend-swatch" style={{ background: 'var(--state-current)' }} />
+            Puntero activo
+          </div>
         </div>
       </div>
 
       <section className="panels-grid">
-        <AlgorithmPanel
-          title="Búsqueda Lineal"
-          complexity="O(n)"
-          panel={panels.linear}
-          codeLines={CODE_LINEAR}
-          array={array}
-          ctrlState={controllers.current.linear}
-          onTogglePause={() => togglePause('linear')}
-          onToggleStep={() => toggleStep('linear')}
-          onNextStep={() => nextStep('linear')}
-          running={running}
-        />
-        <AlgorithmPanel
-          title="Búsqueda Binaria"
-          complexity="O(log n)"
-          panel={panels.binary}
-          codeLines={CODE_BINARY}
-          array={array}
-          ctrlState={controllers.current.binary}
-          onTogglePause={() => togglePause('binary')}
-          onToggleStep={() => toggleStep('binary')}
-          onNextStep={() => nextStep('binary')}
-          running={running}
-        />
-        <AlgorithmPanel
-          title="Búsqueda Exponencial"
-          complexity="O(log n)"
-          panel={panels.exponential}
-          codeLines={CODE_EXPONENTIAL}
-          array={array}
-          ctrlState={controllers.current.exponential}
-          onTogglePause={() => togglePause('exponential')}
-          onToggleStep={() => toggleStep('exponential')}
-          onNextStep={() => nextStep('exponential')}
-          running={running}
-        />
+        {['linear', 'binary', 'exponential'].map((key) => (
+          <AlgorithmPanel
+            key={key}
+            algoKey={key}
+            panel={panels[key]}
+            codeLines={
+              key === 'linear' ? CODE_LINEAR : key === 'binary' ? CODE_BINARY : CODE_EXPONENTIAL
+            }
+            array={array}
+            ctrlState={controllers.current[key]}
+            onTogglePause={() => togglePause(key)}
+            onToggleStep={() => toggleStep(key)}
+            onNextStep={() => nextStep(key)}
+            running={running}
+          />
+        ))}
       </section>
 
       {allFinished && (
         <section className="comparison">
-          <h2>Comparación de resultados</h2>
-          {winner && (
-            <div className="winner">
-              🏆 Ganador: {winner.name} con {winner.panel.comparisons} comparaciones
-            </div>
-          )}
-          <table className="compare-table">
-            <thead>
-              <tr>
-                <th>Algoritmo</th>
-                <th>Comparaciones</th>
-                <th>Pasos</th>
-                <th>Resultado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((r) => (
-                <tr key={r.key}>
-                  <td>{r.name}</td>
-                  <td>{r.panel.comparisons}</td>
-                  <td>{r.panel.steps}</td>
-                  <td>
-                    {r.panel.result?.found
-                      ? `Encontrado en índice ${r.panel.result.index}`
-                      : 'No encontrado'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="bar-chart">
-            {results.map((r) => (
-              <div key={r.key} className="bar-row">
-                <div className="label">{r.name}</div>
-                <div className="bar-track">
-                  <div
-                    className={`bar-fill ${r.key}`}
-                    style={{ width: `${(r.panel.comparisons / maxComparisons) * 100}%` }}
-                  />
-                </div>
-                <div className="value">{r.panel.comparisons}</div>
+          <div className="comparison-header">
+            <h2>Comparación de resultados</h2>
+            {winner && (
+              <div className="winner">
+                🏆 Ganador: <strong>{PANEL_META[winner.key].title}</strong> con {winner.panel.comparisons} comparaciones
               </div>
-            ))}
+            )}
+          </div>
+
+          <div className="comparison-grid">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Algoritmo</th>
+                  <th>Comparaciones</th>
+                  <th>Pasos</th>
+                  <th>Resultado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rankings.map((r, idx) => (
+                  <tr key={r.key} className={idx === 0 ? 'rank-1' : ''}>
+                    <td className="rank">{idx + 1}</td>
+                    <td>
+                      <span
+                        className="algo-dot"
+                        style={{ background: PANEL_META[r.key].accent }}
+                      />
+                      {PANEL_META[r.key].title}
+                    </td>
+                    <td>{r.panel.comparisons}</td>
+                    <td>{r.panel.steps}</td>
+                    <td>
+                      {r.panel.result?.found
+                        ? `Encontrado en índice ${r.panel.result.index}`
+                        : 'No encontrado'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div className="bar-chart">
+              <div className="bar-chart-title">Comparaciones por algoritmo</div>
+              {results.map((r) => (
+                <div key={r.key} className="bar-row">
+                  <div className="label">{PANEL_META[r.key].title}</div>
+                  <div className="bar-track">
+                    <div
+                      className="bar-fill"
+                      style={{
+                        width: `${(r.panel.comparisons / maxComparisons) * 100}%`,
+                        background: PANEL_META[r.key].accent
+                      }}
+                    />
+                  </div>
+                  <div className="value">{r.panel.comparisons}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       )}
+
+      <footer className="footer">
+        <div>
+          <strong>KRISS</strong> · Search Algorithms Lab · Construido con Next.js 14
+        </div>
+        <div className="footer-dim">Visualización educativa de algoritmos de búsqueda</div>
+      </footer>
     </main>
   );
 }
